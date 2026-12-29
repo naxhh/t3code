@@ -121,7 +121,12 @@ const handlers = {
           }
           const scope = yield* McpInvocationContext.McpInvocationContext;
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-          return yield* service.scheduleTask(scope, { ...input, prompt, schedule });
+          return yield* service.scheduleTask(scope, {
+            ...input,
+            prompt,
+            schedule,
+            gateScript: input.gateScript ?? undefined,
+          });
         }),
       // A scheduled run starts long after its caller, with nothing to carry the link.
       { refused: "schedule tasks in this environment" },
@@ -136,6 +141,7 @@ const handlers = {
         freshSession,
         bindToCurrentThread,
         sendMode,
+        gateScript,
       }) =>
         Effect.gen(function* () {
           if (scheduledTaskId === undefined) return yield* Effect.die("unreachable");
@@ -150,6 +156,7 @@ const handlers = {
             freshSession,
             bindToCurrentThread,
             sendMode,
+            gateScript,
           });
         }),
     ),

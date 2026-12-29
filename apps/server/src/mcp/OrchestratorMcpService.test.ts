@@ -4030,6 +4030,26 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       }),
     );
 
+    it.effect("refuses a gate script from a supervised caller and keeps the stored one", () =>
+      Effect.gen(function* () {
+        const upserted = yield* Ref.make(0);
+        const gated = task({ gateScript: "true" });
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(service([gated], null, upserted)),
+        );
+        const error = yield* mcp
+          .updateScheduledTask(supervisedClient, {
+            scheduledTaskId: gated.id,
+            gateScript: "echo changed",
+          })
+          .pipe(Effect.flip);
+        assert.equal(error.code, "runtime_mode_escalation_denied");
+        assert.equal(yield* Ref.get(upserted), 0);
+        const listed = yield* mcp.listScheduledTasks(supervisedClient, { projectId });
+        assert.equal(listed.tasks[0]?.gateScript, "true");
+      }),
+    );
+
     it.effect("checks a bound task against its thread's current modes", () =>
       Effect.gen(function* () {
         const upserted = yield* Ref.make(0);
@@ -4224,6 +4244,35 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         assert.deepEqual(
           (yield* Ref.get(inputs)).map((input) => input.title),
           ["Check the build every morning"],
+        );
+      }),
+    );
+
+    it.effect("saves a gate script only for a caller that already runs commands unprompted", () =>
+      Effect.gen(function* () {
+        const inputs = yield* Ref.make<ReadonlyArray<ScheduledTaskUpsertInput>>([]);
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(
+            service(
+              masterRepository,
+              yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]),
+              inputs,
+            ),
+          ),
+        );
+        const gateScript = "gh issue view 7 | grep -q new";
+        const denied = yield* mcp
+          .scheduleTask(client, { projectId, prompt: "Check the build", schedule, gateScript })
+          .pipe(Effect.flip);
+        assert.equal(denied.code, "runtime_mode_escalation_denied");
+        assert.deepEqual(yield* Ref.get(inputs), []);
+        yield* mcp.scheduleTask(
+          { ...client, client: { sessionId: "full", label: "Claude Code", access: "full-access" } },
+          { projectId, prompt: "Check the build", schedule, gateScript },
+        );
+        assert.deepEqual(
+          (yield* Ref.get(inputs)).map((input) => input.gateScript),
+          [gateScript],
         );
       }),
     );
